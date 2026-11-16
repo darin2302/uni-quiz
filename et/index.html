@@ -235,6 +235,25 @@ const BY_ID = {};
 for (const q of ALL.concat(SAMPLE)) BY_ID[q.id] = q;
 for (const t of TASKS) BY_ID[t.id] = Object.assign({ isTask: true }, t);
 
+// Реални изпити/контролни, сглобени от src: „Изпит — вариант 1, въпрос 3; тест 5, въпрос 3“
+// (частта без „X —“ наследява префикса на предишната). Въпросите са в оригиналния ред.
+const REAL = (() => {
+  const m = new Map();
+  for (const t of TASKS) {
+    let pre = '';
+    for (const part of (t.src || '').split(';')) {
+      const x = part.trim().match(/^(?:(.+?)\s+—\s+)?(.+?),\s*въпрос\s+(\d+)$/);
+      if (!x) continue;
+      if (x[1]) pre = x[1];
+      const name = (pre ? pre + ' — ' : '') + x[2];
+      if (!m.has(name)) m.set(name, []);
+      m.get(name).push({ n: +x[3], id: t.id });
+    }
+  }
+  return [...m].map(([name, qs]) => ({ name, ids: qs.sort((a, b) => a.n - b.n).map(q => q.id) }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'bg', { numeric: true }));
+})();
+
 const PFX = C.pfx; // префикс на ключовете в localStorage
 let settings = store.get(PFX + '-settings', { instant: false, shuffle: false, forward: false });
 let mistakes = new Set(store.get(PFX + '-mistakes', []));
@@ -487,6 +506,10 @@ function home() {
     </div>
     ${GROUPS.length ? `<h2>${esc(TASKS_TITLE)}</h2>
     <p class="muted" style="margin-top:-4px">${C.tasksIntro ? esc(C.tasksIntro) : `Въвеждаш крайните отговори (проверяват се автоматично) и решението си. След това виждаш пълното решение стъпка по стъпка и сам си поставяш точките (0–${EX.ptsTask}).`}</p>
+    ${REAL.length ? `<div class="lec">
+      <div class="lec-h"><span class="num">★</span><span><span class="lec-t">Реални изпити и контролни</span> <span class="muted" style="font-size:.85rem">· вече давани, в оригиналния ред, с времето на изпита</span></span></div>
+      <div class="row">${REAL.map((r, i) => `<button class="btn" data-act="real" data-i="${i}">${esc(r.name)} (${r.ids.length}) ${badge('R-' + r.name)}</button>`).join('')}</div>
+    </div>` : ''}
     ${groups}` : ''}
     <h2>${C.lecWord === 'Лекция' ? 'Лекции' : 'Теми'}</h2>
     ${lecs}
@@ -1004,6 +1027,7 @@ const actions = {
   task1: b => { const g = groupOf(b.dataset.g), ts = groupTasks(g.key); startQuiz(null, `Задача · ${g.title}`, [ts[Math.floor(Math.random() * ts.length)]]); },
   taskall: b => { const g = groupOf(b.dataset.g); startQuiz('T-' + g.key, `Задачи · ${g.title}`, shuffle(groupTasks(g.key))); },
   mock: () => mockExam(document.getElementById('mockN').value),
+  real: b => { const r = REAL[+b.dataset.i]; startQuiz('R-' + r.name, r.name, r.ids.map(id => BY_ID[id]), { forward: settings.forward, limit: Math.round(EX.minutes * 60 * r.ids.length / (EX.tasks || r.ids.length)) }); },
   sample: () => startQuiz('SAMPLE', 'Примерен тест', SAMPLE),
   mist: () => startQuiz(null, `Грешни въпроси (${mistakes.size})`, shuffle([...mistakes].map(id => BY_ID[id]).filter(Boolean))),
   reset: () => { if (confirm('Да изтрия ли най-добрите резултати, списъка с грешни въпроси и историята на опитите? (Името остава.)')) { best = {}; mistakes = new Set(); hist = []; store.set(PFX + '-best', best); store.set(PFX + '-mistakes', []); store.set(PFX + '-history', hist); home(); } },
